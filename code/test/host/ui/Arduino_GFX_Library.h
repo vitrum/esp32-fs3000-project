@@ -1,6 +1,8 @@
 #pragma once
 
 #include "Wire.h"
+#include <algorithm>
+#include <iterator>
 
 constexpr int HSPI = 1;
 constexpr uint16_t BLACK = 0;

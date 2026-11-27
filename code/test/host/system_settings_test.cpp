@@ -154,6 +154,11 @@ int main() {
   clickLabel(wifi, "ON");
   assert(display.takeWifiEnableRequest(enabled) && enabled);
   assert(!display.takeWifiEnableRequest(enabled));
+  auto *on = lv_obj_get_parent(findText(wifi, "ON"));
+  assert(lv_obj_get_style_bg_color(on, 0).full == lv_color_make(239, 244, 248).full);
+  display.updateWifiStatus(true, false, true, "", "");
+  assert(findText(wifi, "Waiting for Wi-Fi setup"));
+  assert(lv_obj_get_style_bg_color(on, 0).full == lv_color_make(37, 99, 235).full);
   display.updateWifiStatus(true, true, false, "test-network", "192.0.2.5");
   assert(findText(wifi, "Connected: test-network\nhttp://aeroprobe.local/\nhttp://192.0.2.5/"));
   saveFrame("system-wifi-en.ppm");
@@ -207,6 +212,8 @@ int main() {
   saveFrame("system-time-en.ppm");
   display.updateClock(1767225600);
   assert(findText(screen, "08:00:00"));
+  clickLabel(time, "UTC+1");
+  assert(findText(screen, "01:00:00"));
   clickLabel(time, "UTC-5");
   assert(findText(screen, "19:00:00"));
   assert(preferences.getUChar("timezone", 255) == uint8_t(SystemSettings::Timezone::UTC_N5));
@@ -217,6 +224,8 @@ int main() {
   Preferences::failWrite = false;
   assert(preferences.getUChar("timezone", 255) == uint8_t(SystemSettings::Timezone::UTC_N5));
   clickLabel(screen, "OK");
+  display.updateNetworkTime(false, 1767225600);
+  assert(findText(time, "NTP synchronized / holdover"));
 
   selectTab(tabs, 4);
   clickLabel(usb, "ON");
@@ -227,6 +236,11 @@ int main() {
   assert(findText(usb, "Stop recording before USB."));
   auto *notice = lv_obj_get_child(screen, -1);
   assert(lv_obj_is_visible(notice) && findText(notice, "Stop recording before USB."));
+  clickLabel(notice, "OK");
+  clickLabel(panel, LV_SYMBOL_LEFT " BACK");
+  assert(!lv_obj_is_visible(panel));
+  clickLabel(screen, LV_SYMBOL_SETTINGS "\nSYSTEM");
+  assert(lv_obj_is_visible(panel) && lv_tabview_get_tab_act(tabs) == 4);
   assert(lv_mem_test() == LV_RES_OK);
   std::cout << "PASS system settings: Wi-Fi commands/status, volume release, language persistence, time, USB errors\n";
 }
