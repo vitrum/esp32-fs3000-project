@@ -11,9 +11,13 @@ from werkzeug.exceptions import HTTPException
 
 if __package__:
     from .merge import inspect_fit, merge_fit, parse_gpx
+    from .fit_wind_merge import merge_wind_fits
+    from .fit_trim import inspect_timeline, trim_fit
     from ..imu_web.activity import decode_activity
 else:
     from merge import inspect_fit, merge_fit, parse_gpx
+    from fit_wind_merge import merge_wind_fits
+    from fit_trim import inspect_timeline, trim_fit
     import sys
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     from imu_web.activity import decode_activity
@@ -66,10 +70,20 @@ def create_app() -> Flask:
     def analyzer():
         return send_file(ROOT / "analyzer.html")
 
+    @app.get("/fit-merge")
+    def fit_merge_page():
+        return send_file(ROOT / "fit-merge.html")
+
+    @app.get("/fit-trim")
+    def fit_trim_page():
+        return send_file(ROOT / "fit-trim.html")
+
     @app.get("/<path:name>")
     def asset(name):
-        allowed = {"app.js", "style.css", "vendor/leaflet.js", "vendor/leaflet.css",
-                   "cda.mjs", "analyzer.mjs", "vendor/uPlot.iife.min.js", "vendor/uPlot.min.css"}
+        allowed = {"app.js", "fit-merge.js", "fit-trim.js", "style.css", "vendor/leaflet.js", "vendor/leaflet.css",
+                   "cda.mjs", "analyzer.mjs", "gps_laps.mjs", "analysis_map.mjs", "report_table.mjs",
+                   "interactive_chart.mjs",
+                   "vendor/uPlot.iife.min.js", "vendor/uPlot.min.css"}
         if name not in allowed:
             return jsonify(error="Not found"), 404
         return send_file(ROOT / name)
@@ -102,6 +116,37 @@ def create_app() -> Flask:
                              as_attachment=True, download_name="merged-gps.fit")
         response.headers["X-Matched-Records"] = str(report["matched"])
         response.headers["X-Total-Records"] = str(report["records"])
+        return response
+
+    @app.post("/api/merge-fits")
+    def merge_fits():
+        uploads = request.files.getlist("fits")
+        result, report = merge_wind_fits([upload.read() for upload in uploads])
+        response = send_file(io.BytesIO(result), mimetype="application/octet-stream",
+                             as_attachment=True, download_name="merged-wind.fit")
+        response.headers["X-Total-Records"] = str(report["records"])
+        response.headers["X-Source-Matches"] = ",".join(
+            str(source["matched"]) for source in report["sources"])
+        return response
+
+    @app.post("/api/trim/inspect")
+    def trim_inspect():
+        return jsonify(inspect_timeline(uploaded_fit()))
+
+    @app.post("/api/trim")
+    def trim():
+        try:
+            settings = json.loads(request.form.get("settings", ""))
+        except json.JSONDecodeError as error:
+            raise ValueError("Invalid trim settings JSON") from error
+        if not isinstance(settings, dict):
+            raise ValueError("Trim settings must be an object")
+        result, report = trim_fit(uploaded_fit(), settings.get("start"), settings.get("end"))
+        response = send_file(io.BytesIO(result), mimetype="application/octet-stream",
+                             as_attachment=True, download_name="trimmed.fit")
+        response.headers["X-Trimmed-Records"] = str(report["records"])
+        response.headers["X-Timer-Known"] = "1" if report["timer_known"] else "0"
+        response.headers["X-Distance-Known"] = "1" if report["distance_known"] else "0"
         return response
 
     return app

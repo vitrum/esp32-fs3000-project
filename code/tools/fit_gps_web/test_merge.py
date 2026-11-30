@@ -13,6 +13,8 @@ import unittest
 import fitdecode
 
 from .merge import FIT_EPOCH, crc, inspect_fit, merge_fit, parse_gpx
+from .fit_wind_merge import _frames, merge_wind_fits
+from .fit_trim import inspect_timeline, trim_fit
 from .server import create_app
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -34,6 +36,15 @@ def preserved_fields(raw):
             message.global_mesg_num == 20 and not getattr(field.field_def, "is_dev", False)
             and field.name in ("position_lat", "position_long"))
     ]) for message in decoded(raw)]
+
+
+def non_wind_fields(raw):
+    return [(message.global_mesg_num, [
+        (field.name, field.units, repr(field.raw_value))
+        for field in message.fields
+        if (field.field_def is not None or field.name == "timestamp")
+        and not (getattr(field.field_def, "is_dev", False) and field.name == "airspeed")
+    ]) for message in decoded(raw) if message.global_mesg_num not in (206, 207)]
 
 
 def envelope(data, header_size=14):
@@ -86,6 +97,242 @@ class MergeTests(unittest.TestCase):
         start = self.start if start is None else start
         return [{"time": start, "lat": 31.0, "lon": 121.0, "segment": 0},
                 {"time": start + duration, "lat": 31.02, "lon": 121.04, "segment": 0}]
+
+    def wind_source(self, values, units="m/s"):
+        data = self.raw[14:-2]
+        old = struct.pack("<ffffB", 11.2, -1, -15, 1.225, 1)
+        for value in values:
+            wind = b"\xff" * 4 if value is None else struct.pack("<f", value)
+            data = data.replace(old, wind + old[4:], 1)
+        if units != "m/s":
+            data = data.replace(b"m/s" + b"\0" * 5, units.encode().ljust(8, b"\0"), 1)
+        return envelope(data)
+
+    def test_trim_preserves_selected_records_and_rebuilds_summaries(self):
+        merged, _ = merge_fit(self.raw, self.points(), 0, self.start)
+        source = self.wind_source([1, 0, 7])
+        merged, _ = merge_wind_fits([merged, source])
+        result, report = trim_fit(merged, self.start + 1, self.start + 2)
+        messages = decoded(result)
+        records = [message for message in messages if message.name == "record"]
+        original = [message for message in decoded(merged) if message.name == "record"][1:]
+        self.assertEqual(len(records), 2)
+        for expected, actual in zip(original, records):
+            self.assertEqual([(field.name, field.units, field.raw_value) for field in expected.fields],
+                             [(field.name, field.units, field.raw_value) for field in actual.fields])
+        self.assertEqual([record.get_value("power") for record in records], [250, 250])
+        self.assertEqual([record.get_value("airspeed") for record in records], [0, 7])
+        self.assertTrue(all(record.get_value("position_lat") is not None for record in records))
+        for name in ("lap", "session"):
+            summaries = [message for message in messages if message.name == name]
+            self.assertEqual(len(summaries), 1)
+            self.assertEqual(summaries[0].get_value("total_elapsed_time"), 1)
+            self.assertEqual(summaries[0].get_value("total_timer_time"), 1)
+            self.assertEqual(summaries[0].get_value("total_distance"), 10)
+            self.assertEqual(summaries[0].get_value("sport"), "cycling")
+            self.assertEqual(summaries[0].get_value("start_time").timestamp(), self.start + 1)
+        self.assertEqual(report["records"], 2)
+        self.assertTrue(report["timer_known"])
+        self.assertTrue(report["distance_known"])
+        (RESULTS / "trimmed.fit").write_bytes(result)
+        (RESULTS / "trim-validation.json").write_text(json.dumps({
+            **report, "sha256": hashlib.sha256(result).hexdigest(),
+            "expected_airspeed_mps": [0, 7], "expected_power_w": [250, 250],
+            "validation": "strict FIT CRC; selected raw fields and units preserved; summaries checked",
+        }, indent=2), encoding="utf-8")
+
+    def test_trim_compressed_developer_records_and_endian(self):
+        data = bytearray()
+        definition = None
+        count = 0
+        for frame in _frames(self.raw):
+            if isinstance(frame, fitdecode.FitDefinitionMessage) and frame.global_mesg_num == 20:
+                definition = frame.chunk.bytes
+                self.assertEqual(definition[6:9], bytes([253, 4, 0x86]))
+            if not isinstance(frame, (fitdecode.FitDefinitionMessage, fitdecode.FitDataMessage)):
+                continue
+            if isinstance(frame, fitdecode.FitDataMessage) and frame.global_mesg_num == 20:
+                if count == 0:
+                    data.extend(frame.chunk.bytes)
+                    compressed_def = (bytes([(definition[0] & 0xf0)]) + definition[1:5]
+                                      + bytes([definition[5] - 1]) + definition[9:])
+                    data.extend(compressed_def)
+                else:
+                    timestamp = int(frame.get_value("timestamp").timestamp() - FIT_EPOCH)
+                    data.append(0x80 | (timestamp & 31))
+                    data.extend(frame.chunk.bytes[5:])
+                count += 1
+            else:
+                data.extend(frame.chunk.bytes)
+        compressed = envelope(data)
+        self.assertEqual(len([m for m in decoded(compressed) if m.name == "record"]), 3)
+        result, _ = trim_fit(compressed, self.start + 1, self.start + 2)
+        expected = [m for m in decoded(compressed) if m.name == "record"][1:]
+        actual = [m for m in decoded(result) if m.name == "record"]
+        for before, after in zip(expected, actual):
+            self.assertEqual(sorted((f.name, f.units, f.raw_value) for f in before.fields),
+                             sorted((f.name, f.units, f.raw_value) for f in after.fields))
+        for endian in ("<", ">"):
+            for compressed in (False, True):
+                for header_size in (12, 14):
+                    with self.subTest(endian=endian, compressed=compressed, header_size=header_size):
+                        raw, start = simple_fit(endian, compressed, True, header_size)
+                        result, report = trim_fit(raw, start + 1, start + 2)
+                        records = [m for m in decoded(result) if m.name == "record"]
+                        self.assertEqual([m.get_value("timestamp").timestamp() for m in records],
+                                         [start + 1, start + 2])
+                        self.assertEqual([m.get_value("power") for m in records], [251, 252])
+                        self.assertFalse(report["timer_known"])
+                        self.assertIsNone(next(m for m in decoded(result) if m.name == "lap")
+                                          .get_value("total_timer_time"))
+
+    def test_trim_pauses_duplicate_times_and_invalid_ranges(self):
+        data = bytearray()
+        count = 0
+        for frame in _frames(self.raw):
+            if not isinstance(frame, (fitdecode.FitDefinitionMessage, fitdecode.FitDataMessage)):
+                continue
+            data.extend(frame.chunk.bytes)
+            if isinstance(frame, fitdecode.FitDataMessage) and frame.global_mesg_num == 20:
+                count += 1
+                if count in (1, 2):
+                    data.extend(bytes([3]) + struct.pack("<I", int(self.start - FIT_EPOCH) + count)
+                                + bytes([0, 4 if count == 1 else 0]))
+        paused = envelope(data)
+        result, report = trim_fit(paused, self.start, self.start + 2)
+        session = next(m for m in decoded(result) if m.name == "session")
+        self.assertEqual(session.get_value("total_timer_time"), 1)
+        self.assertTrue(report["timer_known"])
+        events = [m for m in decoded(result) if m.name == "event"]
+        self.assertEqual([m.get_value("event_type") for m in events],
+                         ["start", "stop_all", "start", "stop_all"])
+
+        raw, start = simple_fit(existing=True)
+        data = bytearray()
+        count = 0
+        for frame in _frames(raw):
+            if not isinstance(frame, (fitdecode.FitDefinitionMessage, fitdecode.FitDataMessage)):
+                continue
+            chunk = frame.chunk.bytes
+            if isinstance(frame, fitdecode.FitDataMessage) and frame.global_mesg_num == 20:
+                if count == 2:
+                    chunk = chunk[:1] + struct.pack("<I", int(start - FIT_EPOCH) + 1) + chunk[5:]
+                count += 1
+            data.extend(chunk)
+        duplicate = envelope(data)
+        self.assertEqual(inspect_timeline(duplicate)["times"], [start, start + 1, start + 3])
+        result, _ = trim_fit(duplicate, start + 1, start + 1)
+        records = [m for m in decoded(result) if m.name == "record"]
+        self.assertEqual([m.get_value("power") for m in records], [251, 252])
+        for left, right in ((start + 2, start + 2), (start + 2, start + 1),
+                            (start - 1, start), (start, start + 4), (True, start), (start, 1.5)):
+            with self.subTest(left=left, right=right), self.assertRaises(ValueError):
+                trim_fit(duplicate, left, right)
+        with self.assertRaises(ValueError):
+            trim_fit(duplicate[:-1], start, start + 1)
+
+    def test_trim_http_upload_download_and_errors(self):
+        client = create_app().test_client()
+        for path in ("/fit-trim", "/fit-trim.js"):
+            with client.get(path) as response:
+                self.assertEqual(response.status_code, 200)
+        response = client.post("/api/trim/inspect", data={"fit": (io.BytesIO(self.raw), "ride.fit")})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json["times"], [self.start, self.start + 1, self.start + 2])
+        response = client.post("/api/trim", data={"fit": (io.BytesIO(self.raw), "ride.fit"),
+                                                  "settings": json.dumps({"start": self.start + 1, "end": self.start + 2})})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers["X-Trimmed-Records"], "2")
+        self.assertIn("trimmed.fit", response.headers["Content-Disposition"])
+        self.assertEqual(len([m for m in decoded(response.data) if m.name == "record"]), 2)
+        for settings in ("invalid", "null", '{"start":0,"end":1}'):
+            response = client.post("/api/trim", data={"fit": (io.BytesIO(self.raw), "ride.fit"),
+                                                      "settings": settings})
+            self.assertEqual(response.status_code, 400)
+            self.assertIn("error", response.json)
+
+    def test_merge_wind_fit_order_units_missing_and_preservation(self):
+        base, _ = merge_fit(self.raw, self.points(), 0, self.start)
+        first = self.wind_source([3.6, 18, None], "km/h")
+        second = self.wind_source([None, 0, 7])
+        result, report = merge_wind_fits([base, first, second])
+        self.assertEqual(report["records"], 3)
+        self.assertEqual([source["matched"] for source in report["sources"]], [2, 2])
+        self.assertEqual(non_wind_fields(base), non_wind_fields(result))
+        records = [message for message in decoded(result) if message.name == "record"]
+        for record, expected in zip(records, (1, 0, 7)):
+            self.assertAlmostEqual(record.get_value("airspeed"), expected, places=5)
+            self.assertEqual(record.get_field("airspeed").units, "m/s")
+            self.assertEqual(sum(field.name == "airspeed" for field in record.fields), 1)
+            self.assertEqual(record.get_value("power"), 250)
+            self.assertIsNotNone(record.get_value("position_lat"))
+        reversed_result, _ = merge_wind_fits([base, second, first])
+        reversed_records = [message for message in decoded(reversed_result) if message.name == "record"]
+        self.assertAlmostEqual(reversed_records[1].get_value("airspeed"), 5)
+        (RESULTS / "merged-wind.fit").write_bytes(result)
+        (RESULTS / "wind-validation.json").write_text(json.dumps({
+            **report, "sha256": hashlib.sha256(result).hexdigest(),
+            "expected_airspeed_mps": [1, 0, 7],
+            "validation": "strict FIT CRC; base non-wind fields preserved",
+        }, indent=2), encoding="utf-8")
+
+    def test_merge_wind_preserves_unmatched_and_rejects_bad_inputs(self):
+        base, _ = merge_fit(self.raw, self.points(), 0, self.start)
+        source = self.wind_source([None, 4, None])
+        result, _ = merge_wind_fits([base, source])
+        records = [message for message in decoded(result) if message.name == "record"]
+        for record, expected in zip(records, (11.2, 4, 11.2)):
+            self.assertAlmostEqual(record.get_value("airspeed"), expected, places=5)
+        for files in ([base], [self.raw, source], [base, self.raw[:-1]],
+                      [base, self.wind_source([1, 2, 3], "knots")],
+                      [base, self.wind_source([None, None, None])]):
+            with self.subTest(count=len(files)), self.assertRaises(ValueError):
+                merge_wind_fits(files)
+
+    def test_merge_wind_plain_base_endian_compressed_and_unmatched(self):
+        source = self.wind_source([2, 3, 4])
+        target = 0x4000001E
+        data = source[14:-2]
+        for index in range(3):
+            old = bytes([4]) + struct.pack("<I", int(self.start - FIT_EPOCH) + index)
+            data = data.replace(old, bytes([4]) + struct.pack("<I", target + index), 1)
+        source = envelope(data)
+        for endian in ("<", ">"):
+            for compressed in (False, True):
+                for header_size in (12, 14):
+                    with self.subTest(endian=endian, compressed=compressed, header_size=header_size):
+                        base, _ = simple_fit(endian, compressed, True, header_size)
+                        prefix = bytes([0x4f, 0, 0]) + struct.pack("<H", 21) + bytes([1, 1, 1, 0])
+                        base = envelope(prefix + base[header_size:-2] + bytes([15, 1]), header_size)
+                        result, report = merge_wind_fits([base, source])
+                        self.assertEqual(report["sources"][0]["matched"], 3)
+                        self.assertEqual(non_wind_fields(base), non_wind_fields(result))
+                        records = [message for message in decoded(result) if message.name == "record"]
+                        self.assertEqual([record.get_value("airspeed") for record in records],
+                                         [2, 3, 4, None])
+        with self.assertRaisesRegex(ValueError, "No source airspeed timestamps"):
+            merge_wind_fits([base, self.raw])
+
+    def test_merge_fits_http_order_errors_and_analysis(self):
+        base, _ = merge_fit(self.raw, self.points(), 0, self.start)
+        source = self.wind_source([3.6, 18, 36], "km/h")
+        client = create_app().test_client()
+        for path in ("/fit-merge", "/fit-merge.js"):
+            with client.get(path) as response:
+                self.assertEqual(response.status_code, 200)
+        response = client.post("/api/merge-fits", data={"fits": [
+            (io.BytesIO(base), "base.fit"), (io.BytesIO(source), "wind.fit")]})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers["X-Source-Matches"], "3")
+        self.assertIn("merged-wind.fit", response.headers["Content-Disposition"])
+        analysis = client.post("/api/analyze", data={"fit": (io.BytesIO(response.data), "merged.fit")})
+        self.assertEqual(analysis.status_code, 200)
+        for row, expected in zip(analysis.json["records"], [1, 5, 10]):
+            self.assertAlmostEqual(row["wind_mps"], expected, places=5)
+        response = client.post("/api/merge-fits", data={"fits": [
+            (io.BytesIO(source), "no-gps.fit"), (io.BytesIO(base), "base.fit")]})
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("GPS", response.json["error"])
 
     def test_project_wind_power_bytes_units_events_and_summaries_preserved(self):
         points = self.points(start=self.start - 86400)
@@ -217,6 +464,8 @@ class MergeTests(unittest.TestCase):
             self.assertEqual(record["speed_mps"], 10)
             self.assertEqual(record["power_source"], 1)
             self.assertAlmostEqual(record["air_density"], 1.225, places=5)
+        self.assertAlmostEqual(activity["records"][1]["position"]["lat"], 31.01, places=5)
+        self.assertAlmostEqual(activity["records"][1]["position"]["lon"], 121.02, places=5)
         execution = subprocess.run([
             "node", "--input-type=module", "-e",
             "import {analyzeRecords} from './tools/fit_gps_web/cda.mjs';"
@@ -248,6 +497,7 @@ class MergeTests(unittest.TestCase):
             response = client.post("/api/analyze", data={"fit": (io.BytesIO(envelope(data)), "test.fit")})
             self.assertEqual(response.status_code, 200, response.json)
             for record in response.json["records"]:
+                self.assertIsNone(record["position"])
                 self.assertEqual(record["speed_mps"], 10)
                 self.assertEqual(record["power_w"], power)
                 if wind is None:

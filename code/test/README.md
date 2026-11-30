@@ -19,10 +19,19 @@ No firmware changes or DUT are involved; browser acceptance steps are in its REA
 Its CdA analyzer reuses the existing FIT decoder. The Python suite also invokes
 the production browser module with Node 18+ to verify merged FIT → analysis API →
 known CdA, sensor-wind units and missing/disconnected measurements.
-Run `node --test tools/fit_gps_web/test_cda.mjs` for six focused formula, input,
+Run `node --test tools/fit_gps_web/test_cda.mjs tools/fit_gps_web/test_gps_laps.mjs tools/fit_gps_web/test_report_table.mjs tools/fit_gps_web/test_interactive_chart.mjs` for formula, input,
 no-ground-speed, invalid-signal, timestamp and trailing-average cases. Analysis data and calculated
 values persist in `test/results/fit-gps/analyzed.json`. This follows FIT-tools'
 wind-cubed approximation by user choice; it is not wind-tunnel certification.
+The FIT wind merge tests check ordered exact-UTC matching, unit conversion,
+invalid data and independent decoding. `merged-wind.fit` and `wind-validation.json`
+record the current run. GPS lap tests cover directed routes, gaps, loop boundaries,
+wind and power validity (including zero and missing values), per-lap means and
+independent per-lap CdA averaging, normalized power windows, cubic wind
+weighting, per-lap report alignment and isolated chart inputs. Report table tests
+cover selected lap numbering, values, missing data and grouping. Interactive chart tests
+cover plotted values, missing values, units, cursor callbacks and sync groups;
+map matching remains approximate.
 
 The local dual-IMU Three.js HTTP viewer has a separate Python regression suite:
 `python -m unittest tools.imu_web.test_server -v` from `code`, after installing

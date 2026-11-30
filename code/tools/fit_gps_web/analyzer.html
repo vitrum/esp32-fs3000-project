@@ -6,12 +6,14 @@
   <title>FIT Tools · CdA Analyzer</title>
   <link rel="stylesheet" href="/style.css">
   <link rel="stylesheet" href="/vendor/uPlot.min.css">
+  <link rel="stylesheet" href="/vendor/leaflet.css">
+  <script defer src="/vendor/leaflet.js"></script>
   <script defer src="/vendor/uPlot.iife.min.js"></script>
   <script type="module" src="/analyzer.mjs"></script>
 </head>
 <body>
   <main>
-    <nav class="tabs" aria-label="工具导航"><a href="/">GPS 合并</a><a href="/analyzer" aria-current="page">CdA 分析</a></nav>
+    <nav class="tabs" aria-label="工具导航"><a href="/">GPS 合并</a><a href="/fit-merge">FIT 风速合并</a><a href="/fit-trim">FIT 裁剪</a><a href="/analyzer" aria-current="page">CdA 分析</a></nav>
     <header>
       <span class="brand">FIT TOOLS / AEROPROBE</span>
       <h1>CdA Analyzer</h1>
@@ -41,6 +43,27 @@
             <button id="stacked" aria-pressed="true">Stacked / 分图</button>
             <button id="overlay" aria-pressed="false">Overlay / 叠图</button>
           </div>
+          <section class="map-panel" aria-label="GPS 轨迹及圈段选择">
+            <h2>GPS 地图与圈段</h2>
+            <div class="toolbar">
+              <label>分析范围
+                <select id="lap-mode">
+                  <option value="all">全部记录</option>
+                  <option value="segment">不同起终点</option>
+                  <option value="loop">同点环路</option>
+                </select>
+              </label>
+              <label>判定半径（米）<input id="lap-radius" type="number" min="1" max="100" step="1" value="10"></label>
+              <button id="select-start" type="button">选起点</button>
+              <button id="select-end" type="button">选终点</button>
+              <button id="analysis-tiles" type="button">启用在线底图</button>
+            </div>
+            <div id="analysis-map" aria-label="FIT GPS 轨迹地图"></div>
+            <p id="map-message" class="muted" role="status"></p>
+            <p class="muted">点击轨迹选择起终点。默认无在线底图；启用底图会向 OpenStreetMap 暴露浏览区域和 IP。蓝点为当前样本。</p>
+            <p class="muted">首次完整经过为参考；后续按路线形状和方向匹配。GPS 缺失会中断圈段；结果为近似识别，请核对。</p>
+            <div id="lap-results"></div>
+          </section>
           <div class="summary">
             <div class="badge cda-badge"><span id="cda-stat-label">有效点 CdA 中位数</span> <strong id="median-cda">—</strong> m²</div>
             <div class="badge">有效样本 <strong id="valid-count">—</strong></div>
@@ -55,6 +78,7 @@
             <div id="sample-values" class="sample-values"></div>
           </section>
           <div id="analysis-charts"></div>
+          <section id="selected-lap-charts" aria-label="已选记圈独立图表"></section>
         </div>
       </section>
       <aside>
@@ -83,5 +107,6 @@
       </aside>
     </div>
   </main>
+  <section id="lap-report" aria-label="记圈报告"></section>
 </body>
 </html>

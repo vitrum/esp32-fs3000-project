@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FIT Tools · FIT 风速合并</title>
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/fit-merge.js"></script>
+</head>
+<body>
+  <main>
+    <nav class="tabs" aria-label="工具导航"><a href="/">GPS 合并</a><a href="/fit-merge" aria-current="page">FIT 风速合并</a><a href="/fit-trim">FIT 裁剪</a><a href="/analyzer">CdA 分析</a></nav>
+    <header>
+      <span class="brand">FIT TOOLS / AEROPROBE</span>
+      <h1>FIT 风速合并</h1>
+      <p class="subtitle">以带 GPS 的第一个 FIT 为基准，按时间合并相对风速。</p>
+      <p class="muted">仅处理开发者字段 airspeed（m/s 或 km/h）。UTC 时间必须完全相同，后面的有效风速覆盖前面的值；无效或缺失值不覆盖。</p>
+    </header>
+    <form id="wind-form">
+      <label class="drop">
+        <span class="step">01 / FIT FILES</span>
+        <strong>选择 FIT 文件，可多次添加</strong>
+        <span class="muted">至少两个，最多 20 个，总大小不超过 30 MiB。第一个文件须有 GPS。</span>
+        <input id="wind-files" type="file" accept=".fit" multiple aria-label="添加 FIT 文件">
+      </label>
+      <h2>文件顺序</h2>
+      <p class="muted">第一个为基准，其他文件按列表从上到下依次覆盖。可调整顺序。</p>
+      <ol id="wind-list" class="wind-file-list"></ol>
+      <div class="toolbar">
+        <button type="submit" class="primary" id="wind-submit">合并并生成 FIT →</button>
+        <button type="button" id="wind-clear">清空</button>
+      </div>
+      <a id="wind-download" class="download" hidden download>下载合并后的 FIT</a>
+    </form>
+    <p id="wind-status" role="status" aria-live="polite">文件仅在本机内存处理。</p>
+    <details class="notes">
+      <summary>数据保留与匹配规则</summary>
+      <p>保留基准 FIT 的 GPS、时间、功率、速度、距离、事件及摘要；只替换其 airspeed 开发者字段，输出单位为 m/s。不插值、不平移时间，不以地速代替风速。</p>
+      <p>同一源文件中同一时间有多条有效风速时取最后一条；基准中同一时间的记录均接收该值。没有有效风速的文件会报错，无匹配的源文件会显示匹配数为零。</p>
+    </details>
+  </main>
+</body>
+</html>

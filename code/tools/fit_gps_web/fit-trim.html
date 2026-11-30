@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FIT Tools · FIT 裁剪</title>
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/fit-trim.js"></script>
+</head>
+<body>
+  <main>
+    <nav class="tabs" aria-label="工具导航"><a href="/">GPS 合并</a><a href="/fit-merge">FIT 风速合并</a><a href="/fit-trim" aria-current="page">FIT 裁剪</a><a href="/analyzer">CdA 分析</a></nav>
+    <header>
+      <span class="brand">FIT TOOLS / AEROPROBE</span>
+      <h1>FIT 记录裁剪</h1>
+      <p class="subtitle">选择开始和结束时间，导出保留区间内记录的新 FIT。</p>
+      <p class="muted">时间显示为北京时间（UTC+08:00）。起点、终点均包含在内；同一秒的记录全部保留。</p>
+    </header>
+    <form id="trim-form">
+      <fieldset id="trim-controls">
+        <label class="drop">
+          <span class="step">01 / FIT FILE</span>
+          <strong>选择 FIT 文件</strong>
+          <span class="muted">文件不超过 30 MiB，数据仅在本机处理。</span>
+          <input id="trim-file" type="file" accept=".fit" required aria-label="裁剪 FIT 文件">
+          <span id="trim-filename" class="filename">未选择文件</span>
+        </label>
+        <button id="trim-read" type="button" class="primary analysis-load">读取时间轴 →</button>
+        <section id="trim-selection" hidden>
+          <h2>选择保留区间</h2>
+          <p id="trim-range" class="muted"></p>
+          <div class="trim-times">
+            <label>起点（北京时间）
+              <input id="trim-start" type="datetime-local" step="1" required>
+              <input id="trim-start-slider" type="range" min="0" step="1" aria-label="起点采样时间">
+            </label>
+            <label>终点（北京时间）
+              <input id="trim-end" type="datetime-local" step="1" required>
+              <input id="trim-end-slider" type="range" min="0" step="1" aria-label="终点采样时间">
+            </label>
+          </div>
+          <p class="muted">滑块按实际采样时间选择；也可输入时间（精确到秒）。</p>
+          <button type="submit" class="primary">裁剪并生成 FIT →</button>
+        </section>
+      </fieldset>
+      <a id="trim-download" class="download" hidden download>下载裁剪后的 FIT</a>
+    </form>
+    <p id="trim-status" role="status" aria-live="polite">选择 FIT 后读取时间轴。</p>
+    <details class="notes">
+      <summary>数据和汇总规则</summary>
+      <p>区间内记录的 GPS、功率、速度、风速及其他采样字段保持原值；原始累计距离不归零。导出为一个新记圈；保留文件和开发者字段元数据，原记圈、非计时事件及其他非采样消息不保留。</p>
+      <p>总时长按保留的首尾采样时间计算；仅当原始计时事件可靠时计算计时时长，仅当距离完整且不倒退时计算区间距离。其他汇总指标不重算。无法确定的汇总值留空，不以零代替。</p>
+    </details>
+  </main>
+</body>
+</html>

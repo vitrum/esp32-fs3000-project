@@ -60,12 +60,18 @@ def decode_activity(raw: bytes):
                 density = None
                 if density_field and density_field.units in ("kg/m3", "kg/m^3"):
                     density = finite_number(density_field.value)
+                lat, lon = standard.get("position_lat"), standard.get("position_long")
+                position = None
+                if (isinstance(lat, int) and not isinstance(lat, bool)
+                        and isinstance(lon, int) and not isinstance(lon, bool)
+                        and -(2**30) <= lat <= 2**30 and -(2**31) <= lon < 2**31):
+                    position = {"lat": lat * 180 / 2**31, "lon": lon * 180 / 2**31}
                 records.append({
                     "utc_ms": utc_ms, "power_w": power, "cadence_rpm": cadence,
                     "wind_mps": wind, "speed_mps": finite_number(
                         standard.get("enhanced_speed") if standard.get("enhanced_speed") is not None
                         else standard.get("speed")),
-                    "air_density": density, "power_source": source,
+                    "air_density": density, "power_source": source, "position": position,
                 })
                 if len(records) > 200000:
                     raise ValueError("FIT exceeds the 200000-record activity limit")
