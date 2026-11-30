@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FIT Tools · GPS 合并</title>
+  <link rel="stylesheet" href="/vendor/leaflet.css">
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/vendor/leaflet.js"></script>
+  <script defer src="/app.js"></script>
+</head>
+<body>
+  <main>
+    <nav class="tabs" aria-label="工具导航"><a href="/" aria-current="page">GPS 合并</a><a href="/analyzer">CdA 分析</a></nav>
+    <header>
+      <span class="brand">FIT TOOLS / AEROPROBE</span>
+      <h1>FIT GPS Merger</h1>
+      <p class="subtitle">补上路线，保留每一次风速与功率记录。</p>
+      <p class="muted">参考 FIT-tools 的可视化界面 · Python 本地处理 · GPX 时间对齐</p>
+    </header>
+    <form id="upload">
+      <fieldset id="uploads" class="upload-grid">
+        <label class="drop" id="fit-drop">
+          <span class="step">01 / SENSOR DATA</span><strong>拖入 FIT 文件，或点击选择</strong>
+          <span class="muted">包含原始风速、功率等数据</span>
+          <input id="fit-file" type="file" accept=".fit" required aria-label="FIT 文件">
+          <span id="fit-name" class="filename">未选择文件</span>
+        </label>
+        <label class="drop" id="gpx-drop">
+          <span class="step">02 / GPS TRACK</span><strong>拖入 GPX 轨迹，或点击选择</strong>
+          <span class="muted">每个轨迹点须包含带时区的时间</span>
+          <input id="gpx-file" type="file" accept=".gpx" required aria-label="GPX 文件">
+          <span id="gpx-name" class="filename">未选择文件</span>
+        </label>
+        <button type="submit" id="load" class="primary">读取文件 →</button>
+      </fieldset>
+    </form>
+    <p id="status" role="status" aria-live="polite">选择 FIT 和 GPX 后开始。文件仅在本机内存处理。</p>
+    <section id="workspace" hidden>
+      <div id="summary" class="summary"></div>
+      <div class="editor">
+        <div class="map-panel">
+          <div class="toolbar">
+            <button id="fit-view">查看完整轨迹</button>
+            <button id="tiles">启用免费底图</button>
+            <button id="undo">撤销编辑</button>
+            <button id="reset">恢复原轨迹</button>
+          </div>
+          <div id="map" aria-label="GPS 轨迹编辑地图"></div>
+          <p class="muted legend"><span class="purple">━ 编辑路线</span> · 灰色虚线：原轨迹 · 蓝点：选中位置 · 绿点：对齐位置</p>
+          <p class="muted">点击路线选择点，拖动蓝色标记修改位置。密集轨迹仅简化点标记显示，导出保留所有点。</p>
+          <p class="muted">底图启用后会向 OpenStreetMap 请求瓦片，暴露浏览区域/IP，不发送文件。WGS84 坐标，无自动吸附道路。</p>
+        </div>
+        <fieldset id="controls" class="settings">
+          <h2>时间与位置对齐</h2>
+          <label>FIT 对齐时刻（必须带时区）
+            <input id="fit-time" type="text" placeholder="2026-10-22T23:59:00Z">
+          </label>
+          <p class="muted">将绿色 GPS 点的时间对应到此 FIT 时刻；不改变 FIT 时间戳。</p>
+          <p id="anchor-info"></p>
+          <button id="set-anchor">将选中点设为对齐位置</button>
+          <h2>点位编辑</h2>
+          <label>选中点序号（从 1 开始）<input id="selected" type="number" min="1" step="1"></label>
+          <p id="point-time" class="muted"></p>
+          <div class="two">
+            <label>纬度<input id="lat" type="number" min="-90" max="90" step="any"></label>
+            <label>经度<input id="lon" type="number" min="-180" max="180" step="any"></label>
+          </div>
+          <div class="toolbar">
+            <button id="apply-point">应用坐标</button><button id="delete-point">删除选中点</button>
+          </div>
+          <h2>剪切 GPS 轨迹</h2>
+          <div class="two">
+            <label>保留起点序号<input id="crop-start" type="number" min="1" step="1"></label>
+            <label>保留终点序号<input id="crop-end" type="number" min="2" step="1"></label>
+          </div>
+          <button id="crop">仅保留该区间</button>
+          <p class="muted">剪切不会删除 FIT 记录。若剪掉对齐点，新区间首点成为对齐点，请重新确认 FIT 时刻。</p>
+          <p id="coverage" class="coverage"></p>
+          <button id="merge" class="primary">合并并生成 FIT →</button>
+          <a id="download" class="download" hidden download>下载合并后的 FIT</a>
+        </fieldset>
+      </div>
+      <details class="notes">
+        <summary>数据保留与插值规则</summary>
+        <p>只更新标准 position_lat / position_long 字段，原 FIT 的风速开发者字段、单位、功率、时间、事件和摘要均保留；速度、距离、海拔和圈/活动起终点摘要不按新轨迹重算。</p>
+        <p>按时间在线段内线性插值，不跨 GPX trkseg 插值、不外推。删除中间点会连接两侧保留点。同一段中的长时间间隔也会插值，请先确认轨迹是否有断点。</p>
+        <p>覆盖外的新 GPS 字段为无效值；若原 FIT 已有 GPS，覆盖外坐标保持原值。路线仅在浏览器内编辑，刷新即丢失，请及时下载。</p>
+      </details>
+    </section>
+  </main>
+</body>
+</html>

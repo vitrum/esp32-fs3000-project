@@ -7,6 +7,23 @@ project; the Unity application is a separate test firmware, not a firmware migra
 
 ## Run Without Hardware
 
+The local [FIT GPS merge service](../tools/fit_gps_web/README.md) has a separate
+suite: `python -m unittest tools.fit_gps_web.test_merge -v` from `code`, after
+installing `tools/fit_gps_web/requirements.txt` in a virtual environment.
+It needs a C++17 compiler to execute the real production FIT writer, then checks
+strict independent FIT decoding, wind/power values and units, unchanged non-GPS
+fields/events/summaries, alignment/cropping/segment gaps, compressed timestamps,
+endianness, existing coordinates, invalid uploads and HTTP download.
+Current-run artifacts and SHA256 report are in `test/results/fit-gps/`.
+No firmware changes or DUT are involved; browser acceptance steps are in its README.
+Its CdA analyzer reuses the existing FIT decoder. The Python suite also invokes
+the production browser module with Node 18+ to verify merged FIT → analysis API →
+known CdA, sensor-wind units and missing/disconnected measurements.
+Run `node --test tools/fit_gps_web/test_cda.mjs` for six focused formula, input,
+no-ground-speed, invalid-signal, timestamp and trailing-average cases. Analysis data and calculated
+values persist in `test/results/fit-gps/analyzed.json`. This follows FIT-tools'
+wind-cubed approximation by user choice; it is not wind-tunnel certification.
+
 The local dual-IMU Three.js HTTP viewer has a separate Python regression suite:
 `python -m unittest tools.imu_web.test_server -v` from `code`, after installing
 `tools/imu_web/requirements.txt` in a virtual environment. See

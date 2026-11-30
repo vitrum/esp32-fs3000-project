@@ -11,6 +11,7 @@ __pycache__/
 /test/embedded/sdkconfig.old
 /test/results/
 /.venv-test/
+/.venv-fit-gps/
 .env
 .env.*
 !.env.example

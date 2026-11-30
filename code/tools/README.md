@@ -2,6 +2,14 @@
 
 完整的 ESP32 双 IMU（主板 + 可穿戴）姿态数据可视化和分析工具包。包含 Web 交互式查看器、Python 独立脚本和测试工具。
 
+## FIT GPS 合并 Web 工具
+
+[FIT GPS Merger](fit_gps_web/README.md) 提供 Python 本地服务，上传 FIT + GPX，
+手动对齐时间/起点，在免费 Leaflet 地图上拖动、删除点及剪切 GPS 区间，
+下载保留原始风速开发者字段、功率及时间轴的新 FIT。界面参考 FIT-tools。
+同一服务的 `/analyzer` 页面可上传合并 FIT，以本项目风速数据计算 CdA，
+提供体重、滚阻、效率、气温、气压和海拔输入及功率/风速/CdA 图表。
+
 ## 🎯 快速开始
 
 ### 使用 Web 查看器（推荐）
