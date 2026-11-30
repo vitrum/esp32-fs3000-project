@@ -158,7 +158,7 @@ private:
   int imuMountRequest_ = -1;
   static void onImuMountAction(lv_event_t *event);
   RecentSensorReading onlineReadings_[OnlineDevicesView::kCount];
-  RiderPosture::Placement posturePlacement_ = RiderPosture::Placement::Forearm;
+  RiderPosture::Placement posturePlacement_ = RiderPosture::Placement::Helmet;
   int postureCalibrationRequest_ = -1;
   bool onlineBoardPresent_ = false, onlineBoardResponding_ = false;
   static void onPosturePlacement(lv_event_t *event);

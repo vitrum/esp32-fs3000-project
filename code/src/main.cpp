@@ -484,6 +484,7 @@ void loop() {
   const auto mountBoard=boardImu.sample(postureNow), mountWearable=posture.imuSample(postureNow);
   const bool imuLink=posture.connected();
   if (imuLink && !previousImuLink) imuMountPromptPending=true;
+  if (!imuLink && previousImuLink) riderPosture.reset();
   previousImuLink=imuLink;
   const bool hadMountCalibration=imuMount.result().valid;
   imuMount.update(postureNow,imuLink,mountBoard,mountWearable);

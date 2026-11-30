@@ -101,15 +101,14 @@ public:
       lv_obj_set_style_text_color(buttonLabels_[index], lv_color_make(30, 41, 59), 0);
     }
     language(false);
-    select(RiderPosture::Placement::Forearm);
+    select(RiderPosture::Placement::Helmet);
   }
 
   void language(bool chinese) {
     if (!dropdown_) return;
     chinese_ = chinese;
     const uint16_t selected = lv_dropdown_get_selected(dropdown_);
-    lv_dropdown_set_options(dropdown_, chinese ? "右前臂（推荐）\n上臂\n背部心率带\n头盔固定" :
-                                               "Right forearm (recommended)\nUpper arm\nBack HR strap\nHelmet mount");
+    lv_dropdown_set_options(dropdown_, chinese ? "头盔尾部" : "Rear helmet");
     lv_dropdown_set_selected(dropdown_, selected);
     lv_label_set_text(title_, chinese ? "佩戴方式" : "WEAR LOCATION");
     lv_label_set_text(buttonLabels_[0], chinese ? LV_SYMBOL_REFRESH " 直立标定" : LV_SYMBOL_REFRESH " UPRIGHT");
@@ -126,12 +125,7 @@ public:
     if (dropdown_) lv_dropdown_set_selected(dropdown_, optionFor(placement));
   }
   RiderPosture::Placement placement() const {
-    switch (lv_dropdown_get_selected(dropdown_)) {
-      case 0: return RiderPosture::Placement::Forearm;
-      case 1: return RiderPosture::Placement::UpperArm;
-      case 2: return RiderPosture::Placement::BackStrap;
-      default: return RiderPosture::Placement::Helmet;
-    }
+    return RiderPosture::Placement::Helmet;
   }
   void update(const RiderPosture::Estimate &estimate) {
     estimate_ = estimate;
@@ -160,7 +154,7 @@ public:
     if (calibrated)
       snprintf(text, sizeof(text), "%s: %s\n%+.1f deg / %s",
                chinese_ ? "预估" : "EST", state, estimate.relativeDegrees,
-               estimate.indirect ? (chinese_ ? "间接估计" : "indirect") : (chinese_ ? "试验估计" : "provisional"));
+               estimate.indirect ? (chinese_ ? "头部间接估计" : "head proxy") : (chinese_ ? "试验估计" : "provisional"));
     else
       snprintf(text, sizeof(text), "%s\n%s", chinese_ ? "骑姿预估" : "POSTURE ESTIMATE", state);
     if (strcmp(lv_label_get_text(result_), text)) lv_label_set_text(result_, text);
@@ -170,12 +164,7 @@ public:
   lv_obj_t *button(unsigned index) const { return buttons_[index]; }
 private:
   static uint16_t optionFor(RiderPosture::Placement placement) {
-    switch (placement) {
-      case RiderPosture::Placement::Forearm: return 0;
-      case RiderPosture::Placement::UpperArm: return 1;
-      case RiderPosture::Placement::BackStrap: return 2;
-      case RiderPosture::Placement::Helmet: return 3;
-    }
+    (void)placement;
     return 0;
   }
   lv_obj_t *title_ = nullptr, *dropdown_ = nullptr, *result_ = nullptr;
@@ -203,7 +192,7 @@ public:
     lv_obj_set_style_bg_color(connect_,lv_color_make(37,99,235),0);
     connectLabel_=lv_label_create(connect_); lv_obj_center(connectLabel_);
     title_=label(Wearing,8,0,224,22);
-    const lv_point_t points[]={{15,74},{150,74},{137,65},{150,74},{137,83}};
+    const lv_point_t points[]={{190,78},{190,25},{182,38},{190,25},{198,38}};
     for (unsigned i=0;i<5;++i) arrowPoints_[i]=points[i];
     auto *arrow=lv_line_create(pages_[Wearing]);
     lv_obj_clear_flag(arrow,LV_OBJ_FLAG_SCROLLABLE);
@@ -213,7 +202,7 @@ public:
     lv_obj_set_pos(sensor,100,32); lv_obj_set_size(sensor,66,34);
     lv_obj_clear_flag(sensor,LV_OBJ_FLAG_SCROLLABLE);
     auto *logo=lv_label_create(sensor); lv_label_set_text(logo,"LOGO"); lv_obj_center(logo);
-    auto *usb=label(Wearing,12,35,85,22); lv_label_set_text(usb,"Type-C <");
+    auto *usb=label(Wearing,12,35,85,22); lv_label_set_text(usb,"Type-C ^");
     direction_=label(Wearing,8,92,224,22);
     wearing_=label(Wearing,8,120,224,90);
     instruction_=label(Calibration,8,0,224,112);
@@ -247,11 +236,11 @@ public:
   void language(bool chinese) {
     chinese_=chinese;
     if (!root_) return;
-    lv_label_set_text(title_,chinese?"前臂轴向确认":"FOREARM ALIGNMENT");
-    lv_label_set_text(direction_,chinese?"手肘 <           > 车头":"ELBOW <       > FRONT");
+    lv_label_set_text(title_,chinese?"头盔轴向确认":"HELMET ALIGNMENT");
+    lv_label_set_text(direction_,chinese?"接口向上，LOGO 朝左":"USB UP, LOGO LEFT");
     lv_label_set_text(wearing_,chinese?
-      "Type-C 朝手肘。\nLOGO、按钮面与手背同侧。\n停车，扶稳车身，前轮摆正。":
-      "USB toward elbow.\nLOGO/buttons face hand back.\nStop; support bike.\nKeep front wheel straight.");
+      "固定在头盔尾部通风孔。\nType-C 向上，LOGO 朝人左侧。\n停车扶稳车身，前轮摆正。":
+      "Fix to rear helmet vent.\nUSB up, LOGO to rider left.\nStop; support bike.\nKeep front wheel straight.");
     lv_label_set_text(axisLabel_,chinese?"主板哪个原生轴指向车头？":"Board native axis toward front?");
     lv_label_set_text(axisHint_,chinese?"不知道主板轴向时不要猜。":"Unknown axis? Do not guess.");
     lv_checkbox_set_text(checked_,chinese?"已核对轴向与佩戴":"Axes/wearing checked");
@@ -280,23 +269,23 @@ public:
     const char *zh[]={
       "蓝牙未连接。\n连接后等待双 IMU 原始数据。",
       "蓝牙已连接。\n等待双 IMU 新鲜原始数据。",
-      "先确认佩戴与主板车头轴。\n静止、翻掌、抬臂、握把验证。\n不知道主板轴向时不要猜。",
-      "手指朝车头，前臂水平。\n手心向下，LOGO 朝上。\n保持静止 3 秒。",
-      "前臂仍指向车头。\n先翻到拇指朝上，再回掌朝下。\n缓慢往返两次，不只弯手腕。",
-      "前臂从水平抬起 30-45 度。\n再放回水平，重复两次。\n车身与码表保持静止。",
-      "正常握住右手变头。\n保持 3 秒，腕带不要滑动。\n软件不能证明手掌接触。",
-      "数值检查通过，待人工确认。\n确认握住右手变头且未滑动。\n点击应用；不代表实测定位。",
+      "先确认头盔与主板车头轴。\n静止、低头、左转头验证。\n不知道主板轴向时不要猜。",
+      "头部端正，面向车头。\n保持水平静止 3 秒。\n车身与码表保持静止。",
+      "缓慢低头 30-40 度并回正。\n重复两次，不要侧歪或转头。\n车身与码表保持静止。",
+      "缓慢向左转头 30-40 度。\n回正，重复两次。\n不要低头或侧歪。",
+      "头部回正，面向车头。\n保持 3 秒，头盔不要滑动。\n软件无法验证安装是否牢固。",
+      "数值检查通过，待人工确认。\n确认头盔未滑动、头部已回正。\n点击应用；不代表实测定位。",
       "本次轴向标定已应用。\n原始数据保留，另记参考向量。\n重连或换佩戴后需重做。",
       "本次标定无效。\n检查原因，停车后重新开始。\n也可取消，仅记录原始数据。"};
     const char *en[]={
       "BLE offline.\nConnect and wait for raw IMUs.",
       "BLE linked.\nWaiting for fresh raw IMUs.",
-      "Check wearing and board axis.\nStill, roll, lift, hood check.\nDo not guess board forward axis.",
-      "Forearm level, fingers forward.\nPalm down, LOGO up.\nHold still for 3 seconds.",
-      "Keep forearm pointing forward.\nThumb up, then palm down.\nRepeat twice; rotate forearm.",
-      "Lift forearm 30-45 degrees.\nReturn level; repeat twice.\nKeep bike/computer still.",
-      "Grip the right hood normally.\nHold 3 seconds; no strap slip.\nContact is not auto-detected.",
-      "Checks passed; confirm contact\nand unchanged strap placement.\nAPPLY is not position tracking.",
+      "Check helmet and board axis.\nStill, nod, turn left, return.\nDo not guess board forward axis.",
+      "Head level, facing forward.\nHold still for 3 seconds.\nKeep bike/computer still.",
+      "Nod down 30-40 degrees, return.\nRepeat twice without turning.\nKeep bike/computer still.",
+      "Turn left 30-40 degrees.\nReturn to center; repeat twice.\nDo not nod or tilt.",
+      "Face forward and hold 3 sec.\nHelmet must not slip.\nAttachment is not auto-detected.",
+      "Checks passed; confirm helmet\nhas not slipped and head is level.\nAPPLY is not position tracking.",
       "Applied for this connection.\nRaw + fixed reference vectors.\nReconnect/remount: repeat.",
       "Calibration invalid.\nCheck reason, stop and retry.\nOr cancel and record raw only."};
     set(instruction_,chinese_?zh[unsigned(stage)]:en[unsigned(stage)]);
@@ -319,8 +308,8 @@ public:
                                  stage_!=ImuMountCalibration::Stage::Ready)) return;
     char text[120];
     snprintf(text,sizeof(text),"%s %.0f%% / %.0f%%\n%s %lu / %lu",
-      chinese_?"转轴误差":"Off-axis",result.rollOffAxis*100,result.liftOffAxis*100,
-      chinese_?"有效样本":"Samples",(unsigned long)result.rollSamples,(unsigned long)result.liftSamples);
+      chinese_?"转轴误差":"Off-axis",result.nodOffAxis*100,result.turnOffAxis*100,
+      chinese_?"有效样本":"Samples",(unsigned long)result.nodSamples,(unsigned long)result.turnSamples);
     set(status_,text);
   }
   bool checked() const { return lv_obj_has_state(checked_,LV_STATE_CHECKED); }

@@ -393,11 +393,10 @@ static void checkSensorViews(lv_obj_t *screen) {
   lv_obj_set_style_border_width(panel, 0, 0);
   PostureSetupView setup;
   setup.create(panel, [](lv_event_t *) {}, [](lv_event_t *) {});
-  assert(setup.placement() == RiderPosture::Placement::Forearm);
+  assert(setup.placement() == RiderPosture::Placement::Helmet);
   for (bool chinese : {false, true}) {
     setup.language(chinese);
-    for (auto placement : {RiderPosture::Placement::Forearm, RiderPosture::Placement::UpperArm,
-                           RiderPosture::Placement::BackStrap, RiderPosture::Placement::Helmet}) {
+    for (auto placement : {RiderPosture::Placement::Helmet}) {
       setup.select(placement);
       assert(setup.placement() == placement);
       RiderPosture::Estimate estimate;
@@ -417,7 +416,7 @@ static void checkSensorViews(lv_obj_t *screen) {
     }
   }
   setup.language(true);
-  setup.select(RiderPosture::Placement::BackStrap);
+  setup.select(RiderPosture::Placement::Helmet);
   RiderPosture::Estimate waiting;
   waiting.state = RiderPosture::State::NoData;
   setup.update(waiting);
@@ -464,8 +463,8 @@ static void checkSensorViews(lv_obj_t *screen) {
     compactPosture.language(chinese);
     calibration.resetCheck();
     lv_label_set_text(calibration.connectionStatus(),chinese?
-      "车架基准：板载 QMI8658\n右前臂：已连接\nP +180.0  Y -180.0":
-      "Bike ref: onboard QMI8658\nRight forearm: connected\nP +180.0  Y -180.0");
+      "车架基准：板载 QMI8658\n头盔：已连接\nP +180.0  Y -180.0":
+      "Bike ref: onboard QMI8658\nHelmet IMU: connected\nP +180.0  Y -180.0");
     checkPage(ImuCalibrationView::Connection);
     assert(lv_obj_has_state(calibration.navigation(0),LV_STATE_DISABLED));
     lv_event_send(calibration.navigation(0),LV_EVENT_CLICKED,nullptr);
@@ -515,8 +514,8 @@ static void checkSensorViews(lv_obj_t *screen) {
     calibration.update(MountStage::Confirm,ImuMountCalibration::Error::None,0,false);
     checkPage(ImuCalibrationView::Calibration);
     ImuMountCalibration::Result quality;
-    quality.rollOffAxis=0.15f; quality.liftOffAxis=0.2f;
-    quality.rollSamples=25; quality.liftSamples=25;
+    quality.nodOffAxis=0.15f; quality.turnOffAxis=0.2f;
+    quality.nodSamples=25; quality.turnSamples=25;
     calibration.quality(quality);
     checkPage(ImuCalibrationView::Calibration);
     calibration.update(MountStage::Confirm,ImuMountCalibration::Error::None,0,true);
@@ -537,7 +536,7 @@ static void checkSensorViews(lv_obj_t *screen) {
     assert(!calibration.checked() && calibration.forwardAxis()==-2);
   }
   assert(connections==2);
-  calibration.update(MountStage::Roll,ImuMountCalibration::Error::None,1,false);
+  calibration.update(MountStage::Nod,ImuMountCalibration::Error::None,1,false);
   saveSensorFrame("imu-mount-roll.ppm");
   lv_obj_del(panel);
   std::cout << "PASS sensor UI: six no-scroll online rows, recent data, four placements, bilingual controls and result bounds; IMU first-screen connect, five bounded pages, preserved setup and busy guards\n";

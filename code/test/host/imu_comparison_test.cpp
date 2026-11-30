@@ -132,6 +132,8 @@ static void loggerTests(const ImuComparisonRecord &record) {
   const std::string json{std::istreambuf_iterator<char>(saved),std::istreambuf_iterator<char>()};
   assert(json.find("\"calibration_id\":42")!=std::string::npos);
   assert(json.find("\"calibration_id\":999")==std::string::npos);
+  assert(json.find("\"algorithm\":\"helmet-functional-v1\"")!=std::string::npos);
+  assert(json.find("rear helmet vent; USB up; logo facing rider left")!=std::string::npos);
   char shortMetadata[8];
   assert(metadata.format(shortMetadata,sizeof(shortMetadata))==0);
 
@@ -162,7 +164,7 @@ bool failTaskCreation = false;
 
 static void postureTests() {
   RiderPosture estimator;
-  assert(estimator.placement() == RiderPosture::Placement::Forearm);
+  assert(estimator.placement() == RiderPosture::Placement::Helmet);
   ImuSample board, wearable;
   board.valid = wearable.valid = true;
   board.accelerationG[2] = wearable.accelerationG[2] = 1;
@@ -179,15 +181,17 @@ static void postureTests() {
     estimator.update(now, board, wearable);
   }
   const auto estimate = estimator.update(2200, board, wearable);
-  assert(estimate.state == RiderPosture::State::Forward && !estimate.indirect);
+  assert(estimate.state == RiderPosture::State::Forward && estimate.indirect);
   assert(std::fabs(estimate.relativeDegrees - 30) < 0.001f);
+  estimator.reset();
+  assert(estimator.update(2200, board, wearable).state == RiderPosture::State::NeedUpright);
   wearable.angularVelocityDps[0] = 60;
   assert(estimator.update(2200, board, wearable).state == RiderPosture::State::Moving);
   wearable.angularVelocityDps[0] = 0;
   assert(estimator.update(2501, board, wearable).state == RiderPosture::State::NoData);
-  estimator.setPlacement(RiderPosture::Placement::Helmet);
+  estimator.setPlacement(RiderPosture::Placement::Forearm);
   assert(estimator.update(2200, board, wearable).state == RiderPosture::State::NeedUpright);
-  assert(estimator.update(2200, board, wearable).indirect);
+  assert(!estimator.update(2200, board, wearable).indirect);
   for (auto placement : {RiderPosture::Placement::Forearm, RiderPosture::Placement::UpperArm,
                          RiderPosture::Placement::BackStrap, RiderPosture::Placement::Helmet}) {
     RiderPosture mounted;

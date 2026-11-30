@@ -630,11 +630,11 @@ void DisplayLcd::updatePostureDeviceStatus(bool connected, bool responding,
   if (!connected || !responding)
     snprintf(text, sizeof(text), "%s\n%s\nP --  Y --",
              localized("Bike ref: onboard QMI8658", "车架基准：板载 QMI8658"),
-             localized("Right forearm: offline", "右前臂：未连接"));
+             localized("Helmet IMU: offline", "头盔：未连接"));
   else
     snprintf(text, sizeof(text), "%s\n%s\nP %+.1f  Y %+.1f",
              localized("Bike ref: onboard QMI8658", "车架基准：板载 QMI8658"),
-             localized("Right forearm: connected", "右前臂：已连接"),
+             localized("Helmet IMU: connected", "头盔：已连接"),
              pitch, yaw);
   (void)roll;
   if (strcmp(lv_label_get_text(bleRoleStatusLabels_[index]), text) != 0)
@@ -1172,7 +1172,7 @@ void DisplayLcd::buildDeviceHubPanel() {
   lv_obj_set_style_border_width(deviceHubPanel_, 0, 0);
   lv_obj_set_style_bg_color(deviceHubPanel_, lv_color_make(248, 250, 252), 0);
   buildPanelHeader(deviceHubPanel_, "BLUETOOTH DEVICES", onCancelSelection);
-  static const char *titles[] = {"POWER METER", "FOREARM IMU", "HEART RATE"};
+  static const char *titles[] = {"POWER METER", "HELMET IMU", "HEART RATE"};
   static const lv_color_t colors[] = {
       lv_color_make(37, 99, 235), lv_color_make(220, 38, 38),
       lv_color_make(13, 148, 136)};
@@ -2595,7 +2595,7 @@ void DisplayLcd::refreshLanguage() {
                     localized("BLUETOOTH DEVICES", "蓝牙设备"));
   const char *roleTitles[] = {
       localized("POWER SOURCE", "功率来源"),
-      localized("FOREARM IMU", "前臂六轴"),
+      localized("HELMET IMU", "头盔六轴"),
       localized("HEART RATE", "心率设备")};
   lv_obj_t *rolePanels[] = {powerSourcePanel_, postureDevicePanel_, heartDevicePanel_};
   for (size_t i = 0; i < 3; ++i)
@@ -2692,8 +2692,6 @@ void DisplayLcd::begin() {
     Preferences preferences;
     if (preferences.begin("aero-ui", true)) {
       chinese_ = preferences.getBool("zh", false);
-      const uint8_t placement = preferences.getUChar("imu-wear", 3);
-      if (placement <= 3) posturePlacement_ = RiderPosture::Placement(placement);
       const uint8_t timezone = preferences.getUChar("timezone",
           uint8_t(SystemSettings::Timezone::UTC_P8_BEIJING));
       for (const auto &info : SystemSettings::TIMEZONE_LIST)

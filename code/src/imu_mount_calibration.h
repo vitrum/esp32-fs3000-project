@@ -6,14 +6,14 @@
 
 class ImuMountCalibration {
 public:
-  enum class Stage : uint8_t { Offline, Waiting, Wearing, Static, Roll, Lift, Hood, Confirm, Ready, Failed };
+  enum class Stage : uint8_t { Offline, Waiting, Wearing, Static, Nod, Turn, Neutral, Confirm, Ready, Failed };
   enum class Error : uint8_t { None, Data, BoardMoved, Motion, Axis, Timeout, Rate, Cancelled };
   struct Result {
     uint32_t id = 0, referenceMs = 0, confirmedMs = 0;
     float board[3][3] = {}, wt[3][3] = {};
     float boardBias[3] = {}, wtBias[3] = {};
-    float rollOffAxis = 0, liftOffAxis = 0;
-    uint32_t rollSamples = 0, liftSamples = 0;
+    float nodOffAxis = 0, turnOffAxis = 0;
+    uint32_t nodSamples = 0, turnSamples = 0;
     int8_t forwardAxis = 1;
     bool valid = false;
   };
@@ -97,7 +97,7 @@ public:
       forward[std::abs(int(result_.forwardAxis)) - 1] = result_.forwardAxis > 0 ? 1 : -1;
       if (!basis(forward, boardSum_, result_.board)) { fail(Error::Axis); return; }
       result_.referenceMs = now;
-      enter(Stage::Roll, now);
+      enter(Stage::Nod, now);
       return;
     }
     float boardGyro[3], gyro[3], boardUp[3];
@@ -108,16 +108,17 @@ public:
     }
     normalize(boardUp);
     if (norm(boardGyro) > 8 || dot(boardUp, boardSum_) < .996f) { fail(Error::BoardMoved); return; }
-    if (stage_ == Stage::Hood || stage_ == Stage::Confirm) {
-      float up[3]; transform(result_.wt, wt.accelerationG, up);
+    if (stage_ == Stage::Neutral || stage_ == Stage::Confirm) {
+      float up[3] = {wt.accelerationG[0], wt.accelerationG[1], wt.accelerationG[2]};
+      normalize(up);
       const bool stable = quiet(wt, 5) && quiet(board, 5) &&
-          up[2] / norm(up) > .3f && std::fabs(up[0] / norm(up)) < .87f;
+          dot(up, wtSum_) >= .94f;
       if (!stable) {
-        if (stage_ == Stage::Confirm) enter(Stage::Hood, now);
+        if (stage_ == Stage::Confirm) enter(Stage::Neutral, now);
         quietSince_ = now; samples_ = 0;
       } else {
         ++samples_;
-        if (stage_ == Stage::Hood && uint32_t(now - quietSince_) >= 3000 && samples_ >= 60)
+        if (stage_ == Stage::Neutral && uint32_t(now - quietSince_) >= 3000 && samples_ >= 60)
           enter(Stage::Confirm, now);
       }
       return;
@@ -125,17 +126,17 @@ public:
     if (!dtMs) return;
     ++samples_;
     float axis[3];
-    if (stage_ == Stage::Roll) {
+    if (stage_ == Stage::Nod) {
       if (!axisSet_) {
         if (norm(gyro) < 12) return;
-        for (unsigned i = 0; i < 3; ++i) rollAxis_[i] = gyro[i];
-        normalize(rollAxis_);
-        if (std::fabs(dot(rollAxis_, wtSum_)) > .35f) { fail(Error::Axis); return; }
+        for (unsigned i = 0; i < 3; ++i) nodAxis_[i] = gyro[i];
+        normalize(nodAxis_);
+        if (std::fabs(dot(nodAxis_, wtSum_)) > .35f) { fail(Error::Axis); return; }
         axisSet_ = true;
       }
-      for (unsigned i = 0; i < 3; ++i) axis[i] = rollAxis_[i];
+      for (unsigned i = 0; i < 3; ++i) axis[i] = nodAxis_[i];
     } else {
-      for (unsigned i = 0; i < 3; ++i) axis[i] = -result_.wt[1][i];
+      for (unsigned i = 0; i < 3; ++i) axis[i] = result_.wt[2][i];
     }
     const float speed = dot(gyro, axis), magnitude = norm(gyro);
     if (magnitude > 180) { fail(Error::Motion); return; }
@@ -145,7 +146,7 @@ public:
     travel_ += std::fabs(speed) * dt;
     angle_ += speed * dt;
     if (angle_ < -15 || angle_ > 150) { fail(Error::Motion); return; }
-    if (angle_ > (stage_ == Stage::Roll ? 45 : 25)) outward_ = true;
+    if (angle_ > 25) outward_ = true;
     if (!outward_ || angle_ > 8 || speed > 0) return;
     if (++cycles_ < 2) { outward_ = false; return; }
     const float seconds = uint32_t(now - stageStarted_) / 1000.f;
@@ -155,15 +156,17 @@ public:
     for (unsigned i = 0; i < 3; ++i) up[i] = wt.accelerationG[i];
     normalize(up);
     if (dot(up, wtSum_) < .94f) { fail(Error::Motion); return; }
-    if (stage_ == Stage::Roll) {
-      if (!basis(rollAxis_, wtSum_, result_.wt)) { fail(Error::Axis); return; }
-      result_.rollOffAxis = offAxisAngle_ / std::fmax(travel_, 1.f);
-      result_.rollSamples = samples_;
-      enter(Stage::Lift, now);
+    if (stage_ == Stage::Nod) {
+      float forward[3];
+      cross(wtSum_, nodAxis_, forward);
+      if (!basis(forward, wtSum_, result_.wt)) { fail(Error::Axis); return; }
+      result_.nodOffAxis = offAxisAngle_ / std::fmax(travel_, 1.f);
+      result_.nodSamples = samples_;
+      enter(Stage::Turn, now);
     } else {
-      result_.liftOffAxis = offAxisAngle_ / std::fmax(travel_, 1.f);
-      result_.liftSamples = samples_;
-      enter(Stage::Hood, now);
+      result_.turnOffAxis = offAxisAngle_ / std::fmax(travel_, 1.f);
+      result_.turnSamples = samples_;
+      enter(Stage::Neutral, now);
     }
   }
 
@@ -224,7 +227,7 @@ private:
   Result result_;
   uint32_t stageStarted_=0, quietSince_=0, previousTime_=0, previousSequence_=0, previousBoardSequence_=0;
   unsigned samples_=0, cycles_=0;
-  float boardSum_[3]={}, wtSum_[3]={}, rollAxis_[3]={};
+  float boardSum_[3]={}, wtSum_[3]={}, nodAxis_[3]={};
   float angle_=0, travel_=0, offAxisAngle_=0;
   bool haveSequence_=false, outward_=false, axisSet_=false;
 };

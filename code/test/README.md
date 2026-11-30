@@ -235,16 +235,14 @@ and device credential encryption are not provided by ignore rules or encoding.
 
 ### Dual IMU Recording And Comparison
 
-#### Guided Forearm Mounting Calibration
+#### Guided Helmet Mounting Calibration
 
 The BLE subscription alone is not data readiness. The new wizard waits for
-fresh board and wearable acceleration/gyro, shows Type-C toward elbow and
-LOGO/buttons toward the back of the hand, and requires explicit confirmation
-of wearing and the signed board-native forward axis. With the bicycle fixed,
-use palm-down stillness, two thumb-up roll/return cycles, two lift/return
-cycles, then a still right-hood grip and explicit APPLY. Horizontal circles
-are not a sufficient 3D mounting calibration. See
-[the design](../docs/imu-forearm-calibration.md).
+fresh board and wearable acceleration/gyro. The sensor is on the rear helmet
+vent, Type-C up and LOGO toward the rider's left. Confirm the signed board
+forward axis, then hold the head level facing forward, nod down and return
+twice, turn left and return twice, and hold neutral before APPLY. See
+[the design](../docs/imu-helmet-calibration.md).
 
 `imu_mount_calibration` tests the production C++11 state machine: known
 mounting rotations, incorrect actions, board motion, duplicate/stale data,
@@ -281,9 +279,10 @@ Every IMU CSV has a same-basename JSON sidecar with the calibration snapshot,
 device identity, UTC anchor and limitations. Appended columns are calibration
 ID/validity/stage and 12 reference-axis vectors. Native columns are unchanged;
 invalid/unpaired reference vectors are NaN. The comparison validator accepts
-both exact legacy and extended schemas. Existing BVH/web tools still use raw
-columns, not an automatic mounting-matrix import; retain the JSON alongside
-the CSV (available through SD/USB, not the current CSV/FIT-only HTTP browser).
+both exact legacy and extended schemas. Existing BVH/web and visualization tools
+still model a forearm and use raw columns: they are not valid helmet-motion
+replay. Retain the JSON alongside the CSV (available through SD/USB, not the
+current CSV/FIT-only HTTP browser).
 
 The IMU writer regression also checks that invalid metadata creates neither
 file and that retrying can write a clean CSV and JSON. For a restart during
@@ -306,18 +305,16 @@ latency, touch usability, real SD durability or body-pose accuracy.
 #### Online Devices And Wear Location
 
 ONLINE DEVICES shows six fixed rows without scrolling: power, heart rate,
-right-forearm IMU, network time, wind and the onboard bike-frame QMI8658.
+helmet IMU, network time, wind and the onboard bike-frame QMI8658.
 Names/status and latest readings are separate; the existing 1 Hz main-loop UI
 window refreshes data and receipt age in ms. Only valid input replaces the
 cached reading. Offline/stale status remains visible alongside the retained
 last sample; no sample displays `--`. The onboard IMU is the frame reference;
-the optional BLE IMU is worn on the right forearm.
+the optional BLE IMU is fixed to the rear helmet vent.
 
-The wearable 6-axis page defaults to Right forearm and also offers Upper arm,
-Back HR strap and Helmet mount.
-Selection persists as `aero-ui/imu-wear`; a failed save restores the previous
-selection. Changing location clears calibration. Calibration is intentionally
-boot-local because the sensor mounting/orientation can change between rides.
+The wearable 6-axis page uses Helmet regardless of previously saved wear
+location. Calibration is intentionally boot-local and is cleared on disconnect
+because the sensor mounting/orientation can change between rides.
 Use the upright reference then a forward-lean reference with the board fixed.
 Fresh, near-1 g, low-angular-rate samples are required; the forward reference
 must differ by at least 8 degrees. Data loss, dynamic acceleration, excessive

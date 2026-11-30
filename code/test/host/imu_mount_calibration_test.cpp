@@ -16,13 +16,13 @@ struct Fixture {
     board.accelerationG[2] = wt.accelerationG[2] = 1;
     step();
   }
-  void step(float roll = 0, float lift = 0, float speed = 0, bool lifting = false) {
+  void step(float nod = 0, float speed = 0, bool turning = false) {
     now += period;
     board.receivedMs = wt.receivedMs = now;
     ++board.sequence; ++wt.sequence;
-    const float r = roll / 57.2957795f, p = lift / 57.2957795f;
-    float acceleration[3] = {std::sin(p),std::sin(r)*std::cos(p),std::cos(r)*std::cos(p)};
-    float gyro[3] = {lifting ? 0.f : speed,lifting ? -speed : 0.f,0};
+    const float p = nod / 57.2957795f;
+    float acceleration[3] = {std::sin(p),0,std::cos(p)};
+    float gyro[3] = {0,turning ? 0.f : -speed,turning ? speed : 0.f};
     for (unsigned i=0;i<3;++i) {
       // Proper cyclic permutation: native X=reference Z, Y=X, Z=Y.
       wt.accelerationG[i] = acceleration[rotated ? (i+2)%3 : i];
@@ -33,22 +33,22 @@ struct Fixture {
   void stationary() {
     assert(calibration.begin(now,1));
     for (unsigned i=0;i<160;++i) step();
-    assert(calibration.stage()==Stage::Roll);
+    assert(calibration.stage()==Stage::Nod);
   }
-  void gesture(bool lift) {
-    const Stage stage=lift ? Stage::Lift : Stage::Roll;
+  void gesture(bool turn) {
+    const Stage stage=turn ? Stage::Turn : Stage::Nod;
     for (unsigned cycle=0;cycle<2 && calibration.stage()==stage;++cycle) {
       for (unsigned i=1;i<=100 && calibration.stage()==stage;++i)
-        step(lift ? 0 : i*.6f,lift ? i*.4f : 0,lift ? 20 : 30,lift);
+        step(turn ? 0 : i*.4f,20,turn);
       for (int i=99;i>=0 && calibration.stage()==stage;--i)
-        step(lift ? 0 : i*.6f,lift ? i*.4f : 0,lift ? -20 : -30,lift);
+        step(turn ? 0 : i*.4f,-20,turn);
     }
   }
   void complete() {
     stationary(); gesture(false);
-    assert(calibration.stage()==Stage::Lift);
+    assert(calibration.stage()==Stage::Turn);
     gesture(true);
-    assert(calibration.stage()==Stage::Hood);
+    assert(calibration.stage()==Stage::Neutral);
     for (unsigned i=0;i<160;++i) step();
     assert(calibration.stage()==Stage::Confirm);
     assert(!calibration.result().valid);
@@ -63,7 +63,7 @@ int main() {
     assert(f.calibration.stage()==Stage::Wearing);
     f.complete();
     const auto &result=f.calibration.result();
-    assert(result.valid && result.id==42 && result.rollSamples>100 && result.liftSamples>100);
+    assert(result.valid && result.id==42 && result.nodSamples>100 && result.turnSamples>100);
     float input[3]={}, output[3];
     input[rotated ? 1 : 0]=3;
     Calibration::transform(result.wt,input,output);
@@ -75,18 +75,15 @@ int main() {
   duplicate.stationary();
   const auto original=duplicate.wt;
   for (unsigned i=0;i<200;++i) duplicate.calibration.update(duplicate.now,true,duplicate.board,original);
-  assert(duplicate.calibration.stage()==Stage::Roll && duplicate.calibration.cycles()==0);
+  assert(duplicate.calibration.stage()==Stage::Nod && duplicate.calibration.cycles()==0);
   duplicate.calibration.update(duplicate.now,false,duplicate.board,duplicate.wt);
   assert(duplicate.calibration.stage()==Stage::Offline);
   Fixture wrong;
   wrong.stationary();
-  for (unsigned cycle=0;cycle<2 && wrong.calibration.stage()==Stage::Roll;++cycle) {
-    for (unsigned i=1;i<=100 && wrong.calibration.stage()==Stage::Roll;++i) wrong.step(-i*.6f,0,-30);
-    for (int i=99;i>=0 && wrong.calibration.stage()==Stage::Roll;--i) wrong.step(-i*.6f,0,30);
-  }
-  assert(wrong.calibration.stage()==Stage::Lift);
-  wrong.gesture(true);
-  assert(wrong.calibration.stage()==Stage::Failed);
+  wrong.gesture(false);
+  for (unsigned i=0;i<100 && wrong.calibration.stage()==Stage::Turn;++i)
+    wrong.step(0,-20,true);
+  assert(wrong.calibration.error()==Calibration::Error::Motion);
   Fixture parallel;
   parallel.stationary();
   parallel.wt.angularVelocityDps[2]=30;
@@ -95,6 +92,15 @@ int main() {
   ++parallel.wt.sequence;
   parallel.calibration.update(parallel.now,true,parallel.board,parallel.wt);
   assert(parallel.calibration.error()==Calibration::Error::Axis);
+  Fixture neutral;
+  neutral.stationary();
+  neutral.gesture(false);
+  neutral.gesture(true);
+  assert(neutral.calibration.stage()==Stage::Neutral);
+  for (unsigned i=0;i<160;++i) neutral.step(30);
+  assert(neutral.calibration.stage()==Stage::Neutral);
+  for (unsigned i=0;i<160;++i) neutral.step();
+  assert(neutral.calibration.stage()==Stage::Confirm);
   Fixture moved;
   moved.stationary();
   moved.board.angularVelocityDps[1]=20;

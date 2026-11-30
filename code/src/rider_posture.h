@@ -15,11 +15,14 @@ public:
   };
 
   Placement placement() const { return placement_; }
+  void reset() {
+    upright_ = lean_ = tracking_ = false;
+    result_ = Estimate{};
+  }
   void setPlacement(Placement placement) {
     if (uint8_t(placement) > uint8_t(Placement::Forearm) || placement == placement_) return;
     placement_ = placement;
-    upright_ = lean_ = tracking_ = false;
-    result_ = Estimate{};
+    reset();
   }
 
   bool calibrate(bool leaning, uint32_t now, const ImuSample &board, const ImuSample &wearable) {
@@ -136,7 +139,7 @@ private:
     return true;
   }
 
-  Placement placement_ = Placement::Forearm;
+  Placement placement_ = Placement::Helmet;
   Estimate result_;
   bool upright_ = false, lean_ = false, tracking_ = false;
   float reference_[3] = {}, rotationAxis_[3] = {};
