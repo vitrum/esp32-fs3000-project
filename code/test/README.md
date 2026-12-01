@@ -64,7 +64,7 @@ From the workspace root:
 sh test/run.sh all
 ```
 
-This builds the test image, runs fifteen native C++ regression groups through
+This builds the test image, runs the registered native C++ regression groups through
 `pytest-embedded`, builds the ESP32-S3 Unity firmware, and executes its ten cases
 using Espressif QEMU's ESP32-S3 machine and `pytest-embedded`'s `idf,qemu` services.
 No board is discovered, flashed, or reset by this command.
@@ -236,11 +236,52 @@ reads local `.env` plus same-name process-variable overrides before building;
 private generated headers stay under `.pio/build`. Host/backend OSS access keys
 and STS token are excluded from the firmware allowlist. NVS Wi-Fi profiles
 remain ahead of ENV fallback values. OSS upload and firmware download fields
-are configuration only: no cloud client or safe OTA installer is enabled.
+are configuration only: no OSS client or safe OTA installer is enabled.
+Azure IoT Hub MQTT/TLS telemetry is opt-in via `IOT_UPLOAD_ENABLED=1`.
 `test/host/test_env_config.py` runs with host/all and checks parsing, validation,
-private-header C++11 compilation, precedence and cloud-key exclusion. Keep
+case-insensitive Hub hostnames, private-header C++11 compilation, precedence and cloud-key exclusion. Keep
 actual credentials and compiled artifacts out of commits. Full configuration
 and device credential encryption are not provided by ignore rules or encoding.
+
+### Azure Recording Telemetry
+
+See [ENV configuration](../docs/env-config.md#azure-iot-hub-录制上传) for
+device-level SAS credentials and their expiry/redeployment limitations.
+The uploader queues only accepted 1 Hz ride samples, uses a 43,200-sample PSRAM
+FIFO, and removes each head only after its QoS 1 acknowledgement. It preserves
+backlog across Wi-Fi loss and STOP, not across reboot or power-off.
+
+`iot_telemetry` covers the production payload and FIFO: all 43,200 slots, full
+rejection without overwriting old records, wraparound, unmatched ACKs, retries,
+valid zero versus invalid measurements, SAS scope and 40,000 concurrent samples.
+The pytest runner independently decodes JSON and checks units/field values.
+`iot_upload` compiles the real worker against controlled MQTT/platform mocks:
+allocation/task failures, TLS configuration, QoS parameters, ordered publishing,
+wrong ACK, disconnect/resend, enqueue failure, ACK timeout and SAS expiry.
+These are not proof of certificate handshake, Azure delivery, physical PSRAM
+availability, RF coexistence or real FreeRTOS task-stack headroom.
+
+After building the existing Docker image, run:
+
+```sh
+docker run --rm -v "$PWD:/project" aeroprobe-idf-test:4.4.6 \
+  /opt/pytest-venv/bin/python -m pytest -q \
+  test/host/test_regression.py test/host/test_env_config.py \
+  -k 'iot or env_config' --junitxml=test/results/iot-upload.xml
+```
+
+The focused run contains two native scenarios and nine configuration tests.
+With explicit authorization, hardware acceptance must check real Hub receipt and
+consumer deduplication by `message_id`, Wi-Fi interruption/recovery while BLE and
+SD recording remain active, STOP with backlog, PSRAM headroom, token expiry and
+expected volatile-cache loss on reset. Never put real credentials in fixtures.
+
+Current broader validation is blocked by existing host failures: the dashboard
+layout assertion and stale `fs`, USB export, GPS pin and FATFS mock interfaces.
+The latest `measurements.xml` reports 1 pass / 5 failures; `host.xml` reports
+18 passes / 12 failures. `all` stops at that host stage, so it does not establish
+a new Unity/QEMU result. The enabled and normal production builds pass separately;
+physical Azure/Wi-Fi/BLE/SD operation remains unverified.
 
 ### Dual IMU Recording And Comparison
 
@@ -611,12 +652,14 @@ Unity failures, and timeouts all fail the corresponding pytest test.
 ## Functional Coverage
 
 The native groups execute production `.cpp` files, not copies of their algorithms.
-Each group includes multiple assertions and scenarios; fifteen groups do not mean
-only fifteen individual behaviors are checked. This is a coverage inventory, not a
+Each group includes multiple assertions and scenarios; a group count is not
+an individual-behavior count. This is a coverage inventory, not a
 claim of 100% line/branch or end-to-end hardware coverage.
 
 | Group | Scenarios |
 | --- | --- |
+| `iot_telemetry` | Production JSON values/units, bounded FIFO, full/wrap/concurrent enqueue, QoS ACK/retry and device-scoped SAS validation |
+| `iot_upload` | Production MQTT worker with platform mocks: TLS/QoS configuration, resource failures, disconnect/resend, enqueue failure, timeout and expiry |
 | `ui_language` | Actual LVGL C rendering, production AeroZoneView and generated Chinese font; all UI CJK glyphs/icons, text metrics, all zones in both languages, 1600 refreshes, heap integrity and nonblank pixels |
 | `system_coexistence` | Host-only GPS parser and BLE scan/notifications stay active while an HTTP callback thread submits 64 control requests, 64 WebSocket telemetry frames are produced and 64 CSV samples are written; continued recording during paced HTTP download; SD lock contention, competing/missing downloads, Wi-Fi loss/reconnect, scan cancellation and clean test-module shutdown |
 | `system_wifi` | No credentials, preferences failure, STA initialization/start failure, low contiguous heap, mDNS failure, saved-network ordering, immediate failure/timeout progression, stop-after-list, manual reconnect, successful-connection persistence, SmartConfig timeout/manual retry/save failure, enable/disable, credential clearing, invalid controls/paths, escaped JSON and nonfinite telemetry |

@@ -60,6 +60,31 @@ class EnvConfigTests(unittest.TestCase):
         self.path.write_text("WIFI_SSID=test\nWIFI_PASSWORD=" + "A" * 64 + "\n")
         self.assertEqual(len(env_config.read_settings(self.path, {})["WIFI_PASSWORD"]), 64)
 
+    def test_azure_device_configuration(self):
+        settings = {
+            "IOT_UPLOAD_ENABLED": "1", "IOT_ENDPOINT": "demo.azure-devices.net",
+            "IOT_DEVICE_ID": "device-01",
+            "IOT_TOKEN": "SharedAccessSignature sr=demo.azure-devices.net%2Fdevices%2Fdevice-01&sig=test&se=1900000000",
+        }
+        values = env_config.read_settings(self.path, settings)
+        self.assertEqual(values["IOT_ENDPOINT"], "demo.azure-devices.net")
+        mixed_case = env_config.read_settings(
+            self.path, dict(settings, IOT_ENDPOINT="Demo.Azure-Devices.NET"))
+        self.assertEqual(mixed_case["IOT_ENDPOINT"], "demo.azure-devices.net")
+        for key, value in (
+                ("IOT_ENDPOINT", "http://demo.azure-devices.net"),
+                ("IOT_ENDPOINT", "demo.example.net"),
+                ("IOT_DEVICE_ID", "device/#"),
+                ("IOT_USERNAME", "another-device"),
+                ("IOT_TOKEN", settings["IOT_TOKEN"].replace("device-01", "device-02")),
+                ("IOT_TOKEN", settings["IOT_TOKEN"] + "&skn=owner"),
+                ("IOT_TOKEN", "private-value"), ("IOT_UPLOAD_ENABLED", "2")):
+            with self.subTest(key=key), self.assertRaises(ValueError) as error:
+                env_config.read_settings(self.path, dict(settings, **{key: value}))
+            self.assertNotIn("private-value", str(error.exception))
+        fallback = dict(settings, IOT_TOKEN="", IOT_PASSWORD=settings["IOT_TOKEN"])
+        self.assertEqual(env_config.read_settings(self.path, fallback)["IOT_PASSWORD"], settings["IOT_TOKEN"])
+
     def test_generated_header_compiles_and_clears_deleted_values(self):
         self.path.write_text("IOT_TOKEN='quote \\\" slash \\\\ hash # percent %'\n")
         values = env_config.read_settings(self.path, {})

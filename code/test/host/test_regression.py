@@ -19,6 +19,14 @@ from pytest_embedded.log import MessageQueue
 
 ROOT = Path(__file__).resolve().parents[2]
 SUITES = {
+    "iot_telemetry": (
+        ["iot_telemetry_test.cpp"], [],
+        ["PASS IoT telemetry:"],
+    ),
+    "iot_upload": (
+        ["iot_upload_test.cpp"], ["iot_upload.cpp", "runtime_log.cpp"],
+        ["PASS IoT upload:"],
+    ),
     "imu_mount_calibration": (
         ["imu_mount_calibration_test.cpp"], [],
         ["PASS IMU mounting:"],
@@ -273,8 +281,10 @@ def test_native_regression(suite: str, tmp_path: Path, dut: Dut, msg_queue: Mess
     tests, sources, markers = SUITES[suite]
     binary = tmp_path / suite
     command = shlex.split(os.environ.get("CXX", "c++"))
-    command += ["-std=c++17", "-pthread", "-DARDUINO=10800",
-                "-Itest/host/mocks", "-Isrc"]
+    command += ["-std=c++17", "-pthread", "-DARDUINO=10800"]
+    if suite == "iot_upload":
+        command += ["-Itest/host/iot_mocks", "-DAERO_HAS_ENV_CONFIG=1"]
+    command += ["-Itest/host/mocks", "-Isrc"]
     command += [str(Path("test/host") / name) for name in tests]
     command += [str(Path("src") / name) for name in sources]
     if suite.startswith("system_"):
@@ -325,6 +335,20 @@ def test_native_regression(suite: str, tmp_path: Path, dut: Dut, msg_queue: Mess
     msg_queue.put(output)
     assert result.returncode == 0, output.decode(errors="replace")
     dut.expect_exact(markers, expect_all=True, timeout=10)
+    if suite == "iot_telemetry":
+        payload = json.loads(output.decode().splitlines()[0])
+        assert payload["schema"] == 1
+        assert payload["power_w"] == 250
+        assert payload["airspeed_mps"] == pytest.approx(11.2, abs=1e-6)
+        assert payload["speed_mps"] == 8
+        assert payload["cadence_rpm"] == 90
+        assert payload["head_posture_deg"] == -15
+        assert payload["yaw_deg"] == -1
+        assert payload["air_density_kg_m3"] == pytest.approx(1.225, abs=1e-6)
+        assert payload["power_source"] == 1
+        assert payload["utc_s"] == 1792483201
+        assert payload["utc_trusted"] is True
+        assert payload["message_id"] == "00001234-00000009-1"
     if suite == "imu_comparison":
         report = subprocess.run(
             [os.sys.executable, "tools/imu_compare.py", str(imu_artifacts / "IMU/I00000002-0.csv")],

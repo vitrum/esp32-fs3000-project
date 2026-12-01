@@ -10,6 +10,7 @@
 #define AERO_ENV_IOT_USERNAME ""
 #define AERO_ENV_IOT_PASSWORD ""
 #define AERO_ENV_IOT_TOKEN ""
+#define AERO_ENV_IOT_UPLOAD_ENABLED ""
 #define AERO_ENV_OSS_ENDPOINT ""
 #define AERO_ENV_OSS_BUCKET ""
 #define AERO_ENV_OSS_REGION ""
@@ -29,6 +30,7 @@ inline const char *iotDeviceId() { return AERO_ENV_IOT_DEVICE_ID; }
 inline const char *iotUsername() { return AERO_ENV_IOT_USERNAME; }
 inline const char *iotPassword() { return AERO_ENV_IOT_PASSWORD; }
 inline const char *iotToken() { return AERO_ENV_IOT_TOKEN; }
+inline const char *iotUploadEnabled() { return AERO_ENV_IOT_UPLOAD_ENABLED; }
 inline const char *ossEndpoint() { return AERO_ENV_OSS_ENDPOINT; }
 inline const char *ossBucket() { return AERO_ENV_OSS_BUCKET; }
 inline const char *ossRegion() { return AERO_ENV_OSS_REGION; }

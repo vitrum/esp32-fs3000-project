@@ -54,6 +54,9 @@ Use other existing scenario names with `-k` as needed. Check
 | FIT encoding, CSV validation, lengths and CRC | `test/host/fit_activity_test.cpp` |
 | Production headers and FIT code on actual IDF FreeRTOS | `test/embedded/main/test_runtime.cpp` |
 | Native builds and persisted FIT decoding assertions | `test/host/test_regression.py` |
+| Azure telemetry JSON, 12-hour volatile FIFO, QoS acknowledgements and retries | `test/host/iot_telemetry_test.cpp` (`iot_telemetry`) |
+| Real Azure uploader worker with controlled MQTT/platform services | `test/host/iot_upload_test.cpp` (`iot_upload`), isolated `test/host/iot_mocks/` |
+| Build-time device SAS scope and credential-free validation errors | `test/host/test_env_config.py` |
 | Guided forearm functional mounting, motion/rate gates and reset/wrap | `test/host/imu_mount_calibration_test.cpp` (`imu_mount_calibration`) |
 | Raw IMU CSV preservation, mounting sidecars and calibration corruption rejection | `test/host/imu_comparison_test.cpp`, `test/host/test_regression.py` (`imu_comparison`), `tools/imu_compare.py` |
 

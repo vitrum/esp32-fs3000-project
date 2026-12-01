@@ -39,6 +39,7 @@
 #include "imu_comparison_logger.h"
 #if WIFI_WEB_ENABLE
 #include "wifi_web.h"
+#include "iot_upload.h"
 #endif
 
 extern "C" bool tud_msc_is_writable_cb(uint8_t) { return true; }
@@ -70,6 +71,7 @@ static bool imuRecordingErrorShown = false;
 RiderPosture riderPosture;
 static RiderPosture::Estimate riderPostureEstimate;
 static uint32_t lastPostureEstimateMs = 0;
+static uint32_t iotBootId = 0, iotSessionId = 0, iotSequence = 0;
 static uint32_t lastImuRecordMs = 0;
 
 // ---- 1s 窗口统计 ----
@@ -173,6 +175,8 @@ static void armRecording() {
     return;
   }
   if (!recorder.requestStart()) return;
+  iotSessionId = esp_random() | 1u;
+  iotSequence = 0;
   imuComparison = ImuComparison{};
   recordingImuMetadata=imuMetadata();
   imuRecordingErrorShown=false;
@@ -307,6 +311,8 @@ void setup() {
     AppLog.println("[STARTUP] saved connection profiles unavailable; manual setup required");
 #if WIFI_WEB_ENABLE
   wifiWeb.begin(false);
+  iotBootId = esp_random();
+  iotUpload.begin();
 #endif
   AppLog.println("[STARTUP] saved Wi-Fi first, then saved BLE devices; one bounded attempt each");
 }
@@ -452,6 +458,9 @@ void loop() {
 
   // Wi-Fi / SmartConfig / Web 服务器事件泵（非阻塞）
   wifiWeb.tick();
+  iotUpload.network(wifiWeb.connected(), wifiWeb.unixSec());
+  char iotMessage[160];
+  if (iotUpload.takeMessage(iotMessage, sizeof(iotMessage))) lcd.showFitResult(iotMessage);
   if (wifiWeb.provisioning()) cancelStartupConnections();
   const String wifiSsid = wifiWeb.ssid();
   const String wifiIp = wifiWeb.ip().toString();
@@ -608,8 +617,24 @@ void loop() {
       const bool powerValid = win.n > 0 && win.powerSamples == win.n &&
                               (powerMode == 3 || powerMeter.measurementValid(now));
       FitSample sample{now, power, pmCadence(), vg, vAir, yaw, post, rho, (unsigned)src};
-      recorder.accept(sample, powerValid, windValid && win.n > 0,
-                      recorder.waiting() ? (esp_random() | 1u) : 1u);
+      const bool accepted = recorder.accept(sample, powerValid, windValid && win.n > 0,
+                                            recorder.waiting() ? (esp_random() | 1u) : 1u);
+#if WIFI_WEB_ENABLE
+      if (accepted && iotUpload.enabled()) {
+        uint32_t utc = 0, referenceMs = 0;
+        if (logger.utcReference(utc, referenceMs)) {
+          const uint32_t sampleUtc = uint32_t(int64_t(utc) + int32_t(now - referenceMs) / 1000);
+          iotUpload.enqueue({iotBootId, iotSessionId, ++iotSequence, now, sampleUtc,
+              sample.power, sample.cadence, sample.speed, sample.wind, sample.yaw,
+              sample.posture, sample.density, uint8_t(sample.source),
+              logger.utcReferenceFromGps() || logger.utcReferenceFromNetwork()});
+        } else {
+          AppLog.println("[IoT] Accepted recording sample has no UTC anchor; cloud sample not queued");
+        }
+      }
+#else
+      (void)accepted;
+#endif
       lcd.setRecording(recorder.recording(), recorder.waiting());
       lcd.updateRideLog(logger.fileName(), recorder.recording(), logger.sampleCount(),
                         logger.droppedCount(), power, pmCadence(), vg, recorder.duration(now), recorder.skipped());
